@@ -14,7 +14,7 @@ Attach your private runtime dataset through **Add Input** and verify that it con
 
 The notebook verifies the checksum before extracting the archive. The runtime archive filename ends in `.bin` intentionally so Kaggle doesn't automatically unpack the tar archive during dataset creation.
 
-The current helper safely rewrites absolute symlinks recorded inside the Strata runtime archive (such as `terminal/current`) into relative links during extraction. It still rejects links that point outside the Strata runtime root or cross between `terminal/`, `components/`, and `tools/`. If an existing notebook still raises `Unsafe absolute link in runtime archive`, rerun **Load helper scripts and Kaggle credentials** so it reloads the latest helper from GitHub.
+The current helper also tracks shape-specific engines such as `components/shapes/q4_lite/engine/` in the runtime manifest. Keep that folder when creating or restoring a Qwen4 runtime cache. It safely rewrites absolute symlinks recorded inside the Strata runtime archive (such as `terminal/current`) into relative links during extraction. It still rejects links that point outside the Strata runtime root or cross between `terminal/`, `components/`, and `tools/`. If an existing notebook still raises `Unsafe absolute link in runtime archive`, rerun **Load helper scripts and Kaggle credentials** so it reloads the latest helper from GitHub.
 
 If the cached Strata/engine build doesn't match the runtime, the helper may skip or replace the cached restore and install/fetch a compatible version. Don't assume an older engine is compatible with every Strata release or GPU.
 
@@ -25,7 +25,7 @@ Attach your private model dataset. It should contain `manifest.json` and numbere
 - `MODEL_RESTORE_MODE = "copy"` (notebook default) copies files into `/root/strata-local`. It takes extra restore time/disk space but may improve local model reads.
 - `MODEL_RESTORE_MODE = "symlink"` links to the mounted, read-only Kaggle input files, avoiding a second full local copy. Direct reads may be slower.
 
-**Why Add Input shows a download percentage:** Kaggle stages the attached dataset into the new runtime. For an 80-GiB model it can show progress such as `Downloaded 14/16 files: 4.5 GiB / 79.94 GiB`. This is a transfer from your Kaggle Dataset storage, not necessarily a download from the original model host. Wait until staging and the restore cell finish. If the model cache restore returns `False`, verify that the dataset slug, username and manifest match your configuration before running Strata.
+**Why Add Input shows a download percentage:** Kaggle stages the attached dataset into the new runtime. For an 80-GiB model it can show progress such as `Downloaded 14/16 files: 4.5 GiB / 79.94 GiB`. This is a transfer from your Kaggle Dataset storage, not necessarily a download from the original model host. Wait until staging and the restore cell finish. For Qwen4, verify the cache manifest includes both `.strata` model assets and the PLE lookup table. Do not pass a single GGUF path as a substitute for the native model package. If the model cache restore returns `False`, verify that the dataset slug, username and manifest match your configuration before running Strata.
 
 ## Cache upload appears frozen
 
