@@ -10,4 +10,4 @@
 
 Keep the key out of GitHub and chat. The Quick Tunnel URL is temporary and changes after tunnel restart.
 
-8. The generated model configuration includes `reasoningEffort: "none"` for the configured model entry.
+8. The generated model configuration does not force reasoning off; it leaves Qwen4's native reasoning behavior available. The context limit is generated from the notebook's `CONTEXT` selection.
