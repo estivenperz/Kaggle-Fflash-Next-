@@ -25,6 +25,11 @@ STRATA_ROOT = Path("/root/.local/share/strata")
 STRATA_BIN = Path("/root/.local/bin/strata")
 CLOUDFLARED_BIN = Path("/root/.local/bin/cloudflared")
 
+# Qwen4-35B-A3B needs the dedicated q4_lite shape engine introduced in Strata 0.2.26.
+MIN_STRATA_VERSION = (0, 2, 26)
+QWEN4_FAMILY = "qwen4exp_q4_lite"
+QWEN4_VARIANT = "compact"
+
 
 def log(message: str) -> None:
     print("[DevZoneX Strata] " + message, flush=True)
@@ -394,9 +399,20 @@ def restore_runtime_cache(owner: str, slug: str) -> bool:
         existing_version = (probe.stdout or "").strip().splitlines()[0] if probe.stdout else None
     cached_version = str(meta.get("strata_version", "")).strip()
     engine_dirs = [str(x) for x in meta.get("engine_dirs", [])]
-    engine_cache_ok = bool(engine_dirs) and all(
-        (STRATA_ROOT / "components" / "engine" / name).is_dir() for name in engine_dirs
-    )
+    engine_paths = [str(x) for x in meta.get("engine_paths", [])]
+    components_root = STRATA_ROOT / "components"
+    if engine_paths:
+        engine_cache_ok = all(
+            (components_root / PurePosixPath(name)).is_dir()
+            and not PurePosixPath(name).is_absolute()
+            and ".." not in PurePosixPath(name).parts
+            for name in engine_paths
+        )
+    else:
+        # Backward compatibility with runtime caches created before shape engines existed.
+        engine_cache_ok = bool(engine_dirs) and all(
+            (components_root / "engine" / name).is_dir() for name in engine_dirs
+        )
     if (existing_version and cached_version and existing_version == cached_version
             and STRATA_BIN.exists() and engine_cache_ok):
         log("A matching Strata terminal and engine are already installed; reusing them without extraction to avoid overwriting a busy Python executable.")
@@ -468,20 +484,52 @@ def restore_runtime_cache(owner: str, slug: str) -> bool:
     return True
 
 
+def _strata_version_tuple(output: str) -> tuple[int, int, int] | None:
+    match = re.search(r"(?<!\\d)(\\d+)\\.(\\d+)\\.(\\d+)", output or "")
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
 def install_strata_if_missing() -> None:
+    """Install/update Strata to the first release with Qwen4 q4_lite shape-engine support."""
     os.environ["PATH"] = "/root/.local/bin:" + os.environ.get("PATH", "")
+    current = None
     if shutil.which("strata"):
-        run_command(["strata", "--version"], timeout=60)
-        return
-    installer = Path("/tmp/strata-install.sh")
+        probe = subprocess.run(["strata", "--version"], text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=60, check=False)
+        current = _strata_version_tuple(probe.stdout or "")
+        if current and current >= MIN_STRATA_VERSION:
+            log("Strata version satisfies Qwen4 requirement (>= 0.2.26).")
+            print(redact(probe.stdout or ""), end="", flush=True)
+            return
+        log("Updating Strata: Qwen4-35B-A3B requires version 0.2.26 or newer.")
+        run_command(["strata", "update", "--yes"], timeout=1800, check=False)
+
+        probe = subprocess.run(["strata", "--version"], text=True, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, timeout=60, check=False)
+        current = _strata_version_tuple(probe.stdout or "")
+        if current and current >= MIN_STRATA_VERSION:
+            log("Strata update completed.")
+            print(redact(probe.stdout or ""), end="", flush=True)
+            return
+
+    # The pinned installer is the fallback for runtimes whose existing updater cannot update Control.
+    installer = Path("/tmp/strata-install-0.2.26.sh")
     run_command(["curl", "-fsSL",
-                 "https://github.com/Niko1221/Strata/releases/latest/download/install.sh",
+                 "https://github.com/Niko1221/Strata/releases/download/v0.2.26/install.sh",
                  "-o", str(installer)], timeout=180)
-    run_command(["sh", str(installer)], timeout=900)
+    run_command(["sh", str(installer)], timeout=1200)
     os.environ["PATH"] = "/root/.local/bin:" + os.environ.get("PATH", "")
     if not shutil.which("strata"):
         raise RuntimeError("Strata installer completed but the command is not on PATH.")
-    run_command(["strata", "--version"], timeout=60)
+    probe = subprocess.run(["strata", "--version"], text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=60, check=False)
+    installed = _strata_version_tuple(probe.stdout or "")
+    if not installed or installed < MIN_STRATA_VERSION:
+        raise RuntimeError(
+            "Qwen4 requires Strata >= 0.2.26, but the installed version could not be verified. "
+            "Installer output: " + redact(probe.stdout or "")
+        )
+    print(redact(probe.stdout or ""), end="", flush=True)
 
 
 def _copy_verified(
@@ -682,7 +730,7 @@ def restore_model_cache(owner: str, slug: str, data_dir: Path, workers: int = 8,
 
 
 def _cached_model_path(data_dir: Path, family: str, variant: str) -> Path | None:
-    """Find a compatible-looking local GGUF to prevent Strata redownloading restored models."""
+    """Find a compatible-looking local model folder for legacy GGUF model families."""
     models_dir = data_dir / "models"
     if not models_dir.is_dir():
         return None
@@ -703,6 +751,12 @@ def _cached_model_path(data_dir: Path, family: str, variant: str) -> Path | None
 
 
 def _model_source_args(data_dir: Path, family: str, variant: str) -> list[str]:
+    # Qwen4's .strata pack and its separate PLE lookup table are a paired asset set.
+    # Let Strata resolve both from its managed data directory instead of passing a
+    # single-file GGUF model path that could omit the PLE table.
+    if family.startswith("qwen4exp_"):
+        log("Using the Strata data directory for the Qwen4 .strata pack and PLE lookup table.")
+        return ["--data-dir", str(data_dir)]
     cached = _cached_model_path(data_dir, family, variant)
     if cached:
         log("Using local model files at " + str(cached) + " (avoiding a new model download).")
@@ -858,8 +912,9 @@ def verify_public_endpoint(public_url: str, expected_model: str | None = None) -
     log("Sending short authenticated generation test…")
     chat = requests.post(
         base + "/v1/chat/completions", headers={**headers, "Content-Type": "application/json"},
+        # Do not send reasoning_effort=none: Qwen4's native thinking mode is enabled by default.
         json={"model": model_id, "messages": [{"role": "user", "content": "Reply with exactly: Strata connection working."}],
-              "max_tokens": 32, "reasoning_effort": "none", "stream": False},
+              "max_tokens": 32, "stream": False},
         timeout=240,
     )
     if not chat.ok:
@@ -1000,6 +1055,23 @@ def upload_model_cache(data_dir: Path, username: str, slug: str, family: str, va
 
 
 
+def _runtime_engine_paths() -> list[str]:
+    """Return installed engine directories, including Qwen4 shape-specific engines."""
+    components = STRATA_ROOT / "components"
+    roots = [components / "engine"]
+    shapes = components / "shapes"
+    if shapes.is_dir():
+        roots.extend(shapes.glob("*/engine"))
+    paths = []
+    for root in roots:
+        if root.is_dir():
+            paths.extend(
+                p.relative_to(components).as_posix()
+                for p in root.iterdir() if p.is_dir()
+            )
+    return sorted(set(paths))
+
+
 def upload_runtime_cache(username: str, slug: str, env: dict[str, str], force: bool = False) -> bool:
     if not (STRATA_ROOT / "terminal").exists() or not (STRATA_ROOT / "components").exists():
         log("Runtime upload skipped: terminal/components directory missing.")
@@ -1009,6 +1081,7 @@ def upload_runtime_cache(username: str, slug: str, env: dict[str, str], force: b
                              stderr=subprocess.STDOUT, timeout=60, check=False).stdout.strip()
     hw = hardware_summary()
     engine_dirs = sorted(p.name for p in (STRATA_ROOT / "components" / "engine").glob("*") if p.is_dir())
+    engine_paths = _runtime_engine_paths()
     cloudflared_cmd = shutil.which("cloudflared")
     cloudflared_version = None
     if cloudflared_cmd:
@@ -1020,6 +1093,7 @@ def upload_runtime_cache(username: str, slug: str, env: dict[str, str], force: b
             old = json.loads((attached / "runtime-manifest.json").read_text(encoding="utf-8"))
             if (old.get("strata_version") == version and old.get("machine") == hw["machine"]
                     and old.get("gpu_names") == hw["gpu_names"] and old.get("engine_dirs", []) == engine_dirs
+                    and old.get("engine_paths") == engine_paths
                     and old.get("cloudflared_version") == cloudflared_version):
                 log("Runtime dataset matches installed terminal/engine; skipping upload.")
                 return False
@@ -1037,7 +1111,8 @@ def upload_runtime_cache(username: str, slug: str, env: dict[str, str], force: b
     (stage / "strata-runtime-cache.bin.sha256").write_text(
         _sha256(archive) + "  strata-runtime-cache.bin\n", encoding="utf-8")
     meta = {"format": "devzonex.strata-runtime-cache.v1", "strata_version": version,
-            **hw, "engine_dirs": engine_dirs, "cloudflared_version": cloudflared_version,
+            **hw, "engine_dirs": engine_dirs, "engine_paths": engine_paths,
+            "cloudflared_version": cloudflared_version,
             "contents": ["terminal", "components", "tools/cloudflared (if present)"]}
     (stage / "runtime-manifest.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     _write_dataset_metadata(stage, username, slug, "DevZoneX Strata Runtime Cache",
@@ -1056,7 +1131,7 @@ def opencode_config_snippet(public_url: str, model_id: str,
                      "encoding": "none", "timeout": 600000, "headerTimeout": 120000,
                      "chunkTimeout": 300000},
         "models": {model_id: {"name": model_id, "modelID": model_id,
-                              "reasoningEffort": "none",
+                              # Keep the model's native thinking default; do not force reasoning off.
                               "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
                               "limit": {"context": 32768, "output": 8192}}},
     }
