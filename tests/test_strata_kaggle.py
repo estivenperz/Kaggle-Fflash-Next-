@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 from pathlib import Path
 
-from scripts.strata_kaggle import redact, safe_extract_runtime, _sha256, opencode_config_snippet, _cached_model_path, run_streaming, restore_model_cache, _copy_verified
+from scripts.strata_kaggle import redact, safe_extract_runtime, _sha256, opencode_config_snippet, _cached_model_path, run_streaming, restore_model_cache, _copy_verified, _strata_version_tuple
 
 
 class StrataKaggleTests(unittest.TestCase):
@@ -230,16 +230,21 @@ class StrataKaggleTests(unittest.TestCase):
             self.assertEqual(linked.resolve(), flattened.resolve())
 
     def test_open_code_snippet_has_provider_wrapper_and_no_key(self):
-        value = opencode_config_snippet("https://sample.trycloudflare.com", "qwen3.8-flash-next-gyro-gyro-s")
+        value = opencode_config_snippet(
+            "https://sample.trycloudflare.com", "qwen4-lite", context_tokens=65536
+        )
         import json
         parsed = json.loads(value)
         self.assertIn("strata", parsed)
         self.assertEqual(parsed["strata"]["settings"]["apiKey"], "{file:~/.config/opencode/strata-key.txt}")
-        self.assertEqual(
-            parsed["strata"]["models"]["qwen3.8-flash-next-gyro-gyro-s"]["reasoningEffort"],
-            "none",
-        )
+        model = parsed["strata"]["models"]["qwen4-lite"]
+        self.assertEqual(model["limit"]["context"], 65536)
+        self.assertNotIn("reasoningEffort", model)
         self.assertNotIn("sk-strata-", value)
+
+    def test_strata_version_parser(self):
+        self.assertEqual(_strata_version_tuple("Strata 0.2.26"), (0, 2, 26))
+        self.assertIsNone(_strata_version_tuple("version unavailable"))
 
 
 if __name__ == "__main__":
