@@ -28,7 +28,7 @@ CLOUDFLARED_BIN = Path("/root/.local/bin/cloudflared")
 # Qwen4-35B-A3B needs the dedicated q4_lite shape engine introduced in Strata 0.2.26.
 MIN_STRATA_VERSION = (0, 2, 26)
 QWEN4_FAMILY = "qwen4exp_q4_lite"
-QWEN4_VARIANT = "compact"
+QWEN4_VARIANT = "qwen4-lite"
 
 
 def log(message: str) -> None:
