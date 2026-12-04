@@ -485,7 +485,7 @@ def restore_runtime_cache(owner: str, slug: str) -> bool:
 
 
 def _strata_version_tuple(output: str) -> tuple[int, int, int] | None:
-    match = re.search(r"(?<!\\d)(\\d+)\\.(\\d+)\\.(\\d+)", output or "")
+    match = re.search(r"(?<!\d)(\d+)\.(\d+)\.(\d+)", output or "")
     return tuple(int(part) for part in match.groups()) if match else None
 
 
