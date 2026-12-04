@@ -8,7 +8,7 @@ The quickest entry point is the **Open in Kaggle** badge at the top of the [repo
 - [ ] Enable Internet and select an available NVIDIA GPU accelerator. Restart the runtime if Kaggle asks you to.
 - [ ] Add a secret named `KAGGLE_API_TOKEN` under **Add-ons → Secrets** and enable notebook access.
 - [ ] In the configuration cell, replace `your-kaggle-username` and choose a Strata-supported `MODEL_FAMILY` and `MODEL_VARIANT`.
-- [ ] Start with the default `gyro / gyro-s` example if you want to reproduce the setup documented in this repo.
+- [ ] Use the Qwen4 configuration: `qwen4exp_q4_lite / qwen4-lite`, with Strata 0.2.26 or newer. This fork's Qwen4/T4 run is experimental; inspect the plan carefully.
 - [ ] Review the model license. Keep `I_CONFIRM_MODEL_LICENSE_AND_PRIVATE_STORAGE = False` until private caching is allowed for your selected model.
 - [ ] Run the notebook cells from top to bottom; review the Strata plan before the large download.
 - [ ] Confirm local health says the model is loaded, and verify unauthenticated requests are rejected (401/403) before using a public tunnel.
@@ -31,7 +31,9 @@ Attaching a dataset makes files available to a new Kaggle runtime. Kaggle may sh
 
 The notebook defaults to `MODEL_RESTORE_MODE = "copy"` for this tutorial. It copies model files to `/root/strata-local`, which uses extra restore time and disk space but may improve local reads. Set `MODEL_RESTORE_MODE = "symlink"` to avoid the second local copy; reads from Kaggle's input mount may be slower. Kaggle still stages the attached dataset into a new session in either mode.
 
-No restore mode eliminates Kaggle's input staging or guarantees instant startup. The cache prevents the original-source model download when the attached files match the requested model; it does not turn the dataset into a permanently attached disk across all sessions.
+No restore mode eliminates Kaggle's input staging or guarantees instant startup. For Qwen4, the model cache must preserve both the native `.strata` package and its separate PLE lookup asset. The runtime cache must include `components/shapes/q4_lite/engine/` as well as the regular engine. The updated helper records both engine locations in the runtime manifest.
+
+The cache prevents the original-source model download when the attached files match the requested model; it does not turn the dataset into a permanently attached disk across all sessions.
 
 ## Manual account steps
 
