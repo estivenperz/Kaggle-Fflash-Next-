@@ -4,15 +4,15 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 ![Platform](https://img.shields.io/badge/platform-Kaggle%20GPU-20BEFF)
 ![Status](https://img.shields.io/badge/status-experimental-orange)
-[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/iAmAjayTeli/devzonex-strata-kaggle/blob/main/notebooks/Strata_Kaggle_Launcher.ipynb)
+[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/estivenperz/Kaggle-Fflash-Next-/blob/feature/qwen4-35b-a3b/notebooks/Strata_Kaggle_Launcher.ipynb)
 
 **Run a Strata-supported model on a Kaggle GPU, cache the model and Strata runtime in your own private Kaggle Datasets, and connect OpenCode Desktop through a temporary authenticated HTTPS tunnel.**
 
-This project turns our Strata + Qwen3.8-Flash-Next Gyro-S setup into a guided notebook. The default example is `gyro / gyro-s`; other choices must be supported by the installed Strata release.
+This fork adapts the original Strata + Kaggle workflow for **Qwen4-35B-A3B** using the dedicated `qwen4exp_q4_lite` family, `qwen4-lite` feed package, and `strata-q4-lite` shape engine. It requires Strata 0.2.26 or newer. Qwen4-on-Kaggle/T4 performance remains experimental until validated in an actual Kaggle session.
 
 ## 🧠 Which model are we running, and why is it hard to run?
 
-The default example is **Qwen3.8-Flash-Next — Gyro-S**, using Strata's `gyro / gyro-s` model family and variant. It is a large **125-billion-parameter sparse Mixture-of-Experts (MoE) model**, with about **6 billion parameters active for each token**. “6B active” does **not** mean the whole model only occupies the memory of a 6B model: its full weights and supporting data still need to be stored and accessed.
+The default example is **Qwen4-35B-A3B**, a sparse MoE model with **35B total parameters** and approximately **3B active per token**. It uses Strata-native `.strata` model assets plus a separate PLE lookup table. The Q4 Lite engine is a separate shape-specific component; it is not interchangeable with the ordinary Strata engine.
 
 Sources: [Strata model guide](https://github.com/Niko1221/Strata/blob/main/docs/MODELS.md) · [Gyro quantization details](https://github.com/Niko1221/Strata/blob/main/docs/GYRO.md) · [NVIDIA's Qwen3.8-Flash-Next architecture overview](https://docs.nvidia.com/dynamo/dev/recipes/qwen-3-8-flash-next).
 
@@ -20,7 +20,7 @@ Sources: [Strata model guide](https://github.com/Niko1221/Strata/blob/main/docs/
 
 | Model / format | Download or disk size | Estimated model memory (RAM + VRAM) |
 |---|---:|---:|
-| **Gyro-S (our default)** | **58.5 GB** for the main model file | **27.6 GB combined** |
+| **Qwen4-35B-A3B Q4 Lite Compact** | Strata package + PLE assets (see model page) | Must be evaluated with Strata's launch plan |
 | Gyro-M | 92.0 GB | 35 GB combined |
 | Qwen3.8-Flash-Next Q2_0 (standard Strata option) | varies by pack/source | 37.6 GB combined |
 | Qwen3.8-Flash-Next IQ2_XS | varies by pack/source | 39.2 GB combined |
@@ -36,7 +36,7 @@ Our working Kaggle setup used **2 × NVIDIA Tesla T4 GPUs (about 15 GB VRAM each
 
 We use **Strata + the Gyro-S quantization**, rather than trying to load a larger, less-compressed version entirely into GPU memory. Strata manages expert weights across available VRAM and system memory; Gyro-S also keeps its large n-gram/PLE table on disk and reads relevant data as needed. That is why a model with 125B total parameters can be practical on this setup even though it would not fit as a conventional full-weight GPU-only load. The trade-off is that SSD access and memory pressure can reduce speed, and the Gyro-S quantization has lower quality than larger variants.
 
-Our model cache is about **79.94 GiB** because it includes more than the headline GGUF file: model data, expert/dense pack files, tokenizer/support assets, and a path manifest. The separate Strata runtime cache is about **1.3 GiB** in our current setup.
+The Qwen4 cache contains the native model package, PLE lookup data, and supporting assets. The separate runtime cache must include both the regular Strata engine and the Q4 Lite shape engine under `components/shapes/q4_lite/engine/`. Cache sizes depend on the package revision and should be read from the notebook's restore/upload progress.
 
 ### Why does Kaggle still show “Downloaded” after I attach the dataset?
 
@@ -106,7 +106,7 @@ These are **workflow/results illustrations**, not raw UI screenshots. The screen
 
 ### Still to validate across more environments
 
-The main end-to-end workflow has been manually verified for the default `gyro / gyro-s` setup. The full six-hour monitoring period has not yet been confirmed to complete uninterrupted, and other model families, GPU types, Strata versions, and Kaggle account configurations need separate tests. The project remains experimental for those broader environments.
+The original repository's end-to-end workflow was manually verified for `gyro / gyro-s`. This fork's Qwen4 adaptation has **not yet been validated on Kaggle**, including on 2× Tesla T4. The first launch plan and runtime test must establish whether the selected package, Q4 Lite engine, context, RAM/VRAM split, and session disk fit. The six-hour monitor is not an uptime guarantee.
 
 ## ✅ Before you start
 
@@ -126,9 +126,9 @@ This is **not** a universal Hugging Face model runner. Strata supports particula
 The default tested example is:
 
 ```python
-MODEL_FAMILY = "gyro"
-MODEL_VARIANT = "gyro-s"
-CONTEXT = "32k"
+MODEL_FAMILY = "qwen4exp_q4_lite"
+MODEL_VARIANT = "qwen4-lite"
+CONTEXT = "64k"
 VISION = "off"
 ```
 
