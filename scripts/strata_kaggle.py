@@ -1122,7 +1122,7 @@ def upload_runtime_cache(username: str, slug: str, env: dict[str, str], force: b
     return True
 
 
-def opencode_config_snippet(public_url: str, model_id: str,
+def opencode_config_snippet(public_url: str, model_id: str, context_tokens: int = 65536,
                             provider_package: str = "@opencode/ai/providers/openai-compatible") -> str:
     provider = {
         "name": "Strata Kaggle", "package": provider_package,
@@ -1133,6 +1133,6 @@ def opencode_config_snippet(public_url: str, model_id: str,
         "models": {model_id: {"name": model_id, "modelID": model_id,
                               # Keep the model's native thinking default; do not force reasoning off.
                               "capabilities": {"tools": True, "input": ["text"], "output": ["text"]},
-                              "limit": {"context": 32768, "output": 8192}}},
+                              "limit": {"context": int(context_tokens), "output": 8192}}},
     }
     return json.dumps({"strata": provider}, indent=2)
